@@ -27,6 +27,23 @@ export interface LLMOptions {
   extraBody?: Record<string, unknown>;
 }
 
+/**
+ * Extra fields merged into every request sent to the vLLM-compatible endpoint,
+ * read from VLLM_EXTRA_BODY (a JSON object). Used for llms_server/llama.cpp,
+ * e.g. {"chat_template_kwargs":{"enable_thinking":false}} to turn off reasoning.
+ */
+export function getVllmExtraBody(): Record<string, unknown> {
+  const raw = process.env.VLLM_EXTRA_BODY;
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    console.warn('Ignoring VLLM_EXTRA_BODY: not valid JSON');
+    return {};
+  }
+}
+
 export interface OllamaOptions {
   baseUrl?: string;
   model?: string;
@@ -131,7 +148,11 @@ export class LLMService {
     this.vllmClient = new OpenAI({
       apiKey: 'vllm', // vLLM doesn't require a real API key
       baseURL: vllmUrl,
-      httpAgent: vllmHttpAgent
+      httpAgent: vllmHttpAgent,
+      timeout: 1800000,
+      // llms_server answers 503 + Retry-After while a model loads on demand;
+      // the SDK honours Retry-After, so this tolerates a few minutes of loading.
+      maxRetries: 30
     });
     this.vllmBaseUrl = vllmUrl;
   }
@@ -370,6 +391,8 @@ export class LLMService {
           completionRequest.extra_body = extraBody;
         }
 
+        Object.assign(completionRequest, getVllmExtraBody());
+
         const completion = await this.vllmClient!.chat.completions.create(completionRequest as any);
         
         if (completion && completion.choices && completion.choices.length > 0) {
@@ -406,7 +429,8 @@ export class LLMService {
         max_tokens: maxTokens,
         top_p: topP,
         stream: true,
-      });
+        ...getVllmExtraBody(),
+      } as any) as any;
       
       let fullResponse = '';
       

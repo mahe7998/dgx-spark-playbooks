@@ -32,6 +32,7 @@ fi
 # Parse command line arguments
 USE_VLLM=false
 USE_NEO4J=false
+USE_OLLAMA=false
 USE_VECTOR_SEARCH=false
 
 while [[ $# -gt 0 ]]; do
@@ -44,6 +45,10 @@ while [[ $# -gt 0 ]]; do
       USE_NEO4J=true
       shift
       ;;
+    --ollama)
+      USE_OLLAMA=true
+      shift
+      ;;
     --vector-search)
       USE_VECTOR_SEARCH=true
       shift
@@ -54,6 +59,7 @@ while [[ $# -gt 0 ]]; do
       echo "Options:"
       echo "  --vllm            Stop vLLM stack (use if you started with --vllm)"
       echo "  --neo4j           Stop Neo4j + Ollama stack (use if you started with --neo4j)"
+      echo "  --ollama          Stop ArangoDB + Ollama stack (use if you started with --ollama)"
       echo "  --vector-search   Include vector search services"
       echo "  --help, -h        Show this help message"
       echo ""
@@ -81,8 +87,12 @@ if [ "$USE_VLLM" = true ]; then
   COMPOSE_FILE="$COMPOSE_DIR/docker-compose.vllm.yml"
 elif [ "$USE_NEO4J" = true ]; then
   COMPOSE_FILE="$COMPOSE_DIR/docker-compose.neo4j.yml"
-else
+elif [ "$USE_OLLAMA" = true ]; then
   COMPOSE_FILE="$COMPOSE_DIR/docker-compose.yml"
+else
+  COMPOSE_FILE="$COMPOSE_DIR/docker-compose.llms-server.yml"
+  # Only used to parse the file; down does not contact llms_server.
+  export LLMS_SERVER_URL="${LLMS_SERVER_URL:-unused}"
 fi
 
 CMD="$DOCKER_COMPOSE_CMD -f $COMPOSE_FILE"

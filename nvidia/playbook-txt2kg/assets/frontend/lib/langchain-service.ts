@@ -16,6 +16,7 @@
 //
 import { ChatOpenAI } from "@langchain/openai";
 import { SystemMessage } from "@langchain/core/messages";
+import { getVllmExtraBody } from "./llm-service";
 
 /**
  * Service for interacting with LLMs through LangChain integrations
@@ -271,7 +272,7 @@ export class LangChainService {
       baseURL?: string;
     }
   ): Promise<ChatOpenAI> {
-    const baseURL = options?.baseURL || process.env.VLLM_BASE_URL || 'http://localhost:8001/v1';
+    const baseURL = process.env.VLLM_BASE_URL || options?.baseURL || 'http://localhost:8001/v1';
     const cacheKey = `vllm-${modelId}-${options?.temperature || 0.7}-${options?.maxTokens || 8192}-${baseURL}`;
     
     if (this.modelCache[cacheKey]) {
@@ -286,10 +287,16 @@ export class LangChainService {
         modelName: modelId,
         temperature: options?.temperature || 0.7,
         maxTokens: options?.maxTokens || 8192,
-        openAIApiKey: 'vllm', // vLLM doesn't require a real API key
+        // vLLM doesn't require a real API key; current @langchain/openai reads
+        // `apiKey` and no longer accepts `openAIApiKey` alone.
+        apiKey: 'vllm',
+        openAIApiKey: 'vllm',
+        modelKwargs: getVllmExtraBody(),
+        // llms_server answers 503 while a model loads on demand; keep retrying.
+        maxRetries: 30,
         configuration: {
           baseURL: baseURL,
-          timeout: 120000, // 2 minute timeout for vLLM inference
+          timeout: 1800000,
         }
       });
       

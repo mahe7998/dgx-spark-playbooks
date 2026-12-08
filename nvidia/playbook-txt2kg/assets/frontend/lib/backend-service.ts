@@ -15,6 +15,7 @@
 // limitations under the License.
 //
 import axios from 'axios';
+import { getVllmExtraBody } from './llm-service';
 import { GraphDBService, GraphDBType } from './graph-db-service';
 import { QdrantService } from './qdrant';
 import { getGraphDbService } from './graph-db-util';
@@ -638,12 +639,13 @@ Answer:`;
             }
           ],
           temperature: 0.2,
-          max_tokens: 800
+          max_tokens: 800,
+          ...getVllmExtraBody()
         }, {
           headers: {
             'Content-Type': 'application/json'
           },
-          timeout: 120000
+          timeout: 600000
         });
       } else {
         // Use Ollama (default)

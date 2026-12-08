@@ -22,6 +22,7 @@
 DEV_FRONTEND=false
 USE_VLLM=false
 USE_NEO4J=false
+USE_OLLAMA=false
 USE_VECTOR_SEARCH=false
 
 while [[ $# -gt 0 ]]; do
@@ -38,6 +39,10 @@ while [[ $# -gt 0 ]]; do
       USE_NEO4J=true
       shift
       ;;
+    --ollama)
+      USE_OLLAMA=true
+      shift
+      ;;
     --vector-search)
       USE_VECTOR_SEARCH=true
       shift
@@ -49,13 +54,17 @@ while [[ $# -gt 0 ]]; do
       echo "  --dev-frontend    Run frontend in development mode (without Docker)"
       echo "  --vllm            Use Neo4j + vLLM (GPU-accelerated, for DGX Spark/GB300)"
       echo "  --neo4j           Use Neo4j + Ollama"
+      echo "  --ollama          Use ArangoDB + an Ollama container instead of llms_server"
       echo "  --vector-search   Enable vector search services (Qdrant + Sentence Transformers)"
       echo "  --help, -h        Show this help message"
       echo ""
-      echo "Default: Starts ArangoDB + Ollama"
+      echo "Default: Starts ArangoDB and uses the llms_server already running on this host"
+      echo "  LLMS_SERVER_URL    llms_server API (default: http://<tailscale-ip>:8085/v1)"
+      echo "  LLMS_SERVER_MODEL  model id (default: lmstudio-community/gemma-4-26B-A4B-it-GGUF/Q4_K_M)"
       echo ""
       echo "Examples:"
-      echo "  ./start.sh                       # Default: ArangoDB + Ollama"
+      echo "  ./start.sh                       # Default: ArangoDB + llms_server"
+      echo "  ./start.sh --ollama              # ArangoDB + Ollama container"
       echo "  ./start.sh --vllm                # Use Neo4j + vLLM (GPU)"
       echo "  ./start.sh --neo4j               # Use Neo4j + Ollama"
       echo "  ./start.sh --vector-search       # Add Qdrant + Sentence Transformers"
@@ -71,10 +80,14 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [ "$USE_VLLM" = true ] && [ "$USE_NEO4J" = true ]; then
-  echo "Error: --vllm and --neo4j select different stacks. Use only one."
+STACK_FLAGS=0
+for f in "$USE_VLLM" "$USE_NEO4J" "$USE_OLLAMA"; do [ "$f" = true ] && STACK_FLAGS=$((STACK_FLAGS + 1)); done
+if [ "$STACK_FLAGS" -gt 1 ]; then
+  echo "Error: --vllm, --neo4j and --ollama select different stacks. Use only one."
   exit 1
 fi
+USE_LLMS_SERVER=false
+[ "$STACK_FLAGS" -eq 0 ] && USE_LLMS_SERVER=true
 
 if [ "$DEV_FRONTEND" = true ]; then
   echo "Starting frontend in development mode..."
@@ -152,9 +165,40 @@ if [ "$USE_VLLM" = true ]; then
 elif [ "$USE_NEO4J" = true ]; then
   COMPOSE_FILE="$COMPOSE_DIR/docker-compose.neo4j.yml"
   echo "Using Neo4j + Ollama configuration..."
-else
+elif [ "$USE_OLLAMA" = true ]; then
   COMPOSE_FILE="$COMPOSE_DIR/docker-compose.yml"
   echo "Using ArangoDB + Ollama configuration..."
+else
+  COMPOSE_FILE="$COMPOSE_DIR/docker-compose.llms-server.yml"
+  echo "Using ArangoDB + llms_server configuration..."
+
+  # Containers cannot reach llms_server on 127.0.0.1 (it binds loopback, its
+  # Tailscale address and the LAN only for peers), so use the Tailscale address.
+  if [ -z "$LLMS_SERVER_URL" ]; then
+    TS_IP=$(tailscale ip -4 2>/dev/null | head -n1)
+    if [ -z "$TS_IP" ]; then
+      echo "Error: could not find this host's Tailscale address for llms_server." >&2
+      echo "       Set LLMS_SERVER_URL (e.g. http://100.x.y.z:8085/v1) and re-run." >&2
+      exit 1
+    fi
+    LLMS_SERVER_URL="http://$TS_IP:8085/v1"
+  fi
+  LLMS_SERVER_MODEL="${LLMS_SERVER_MODEL:-lmstudio-community/gemma-4-26B-A4B-it-GGUF/Q4_K_M}"
+  export LLMS_SERVER_URL LLMS_SERVER_MODEL
+  echo "  llms_server: $LLMS_SERVER_URL"
+  echo "  Model:       $LLMS_SERVER_MODEL"
+
+  if ! MODELS_JSON=$(curl -sf -m 10 "$LLMS_SERVER_URL/models"); then
+    echo "Error: llms_server is not answering at $LLMS_SERVER_URL/models." >&2
+    echo "       Check 'systemctl status llms-server', or use ./start.sh --ollama." >&2
+    exit 1
+  fi
+  if ! grep -qF "\"$LLMS_SERVER_MODEL\"" <<<"$MODELS_JSON"; then
+    echo "Error: llms_server has no model '$LLMS_SERVER_MODEL'. Available models:" >&2
+    python3 -c 'import json,sys; [print("  " + m["id"]) for m in json.load(sys.stdin)["data"] if not m.get("embedding") and not m.get("comfy_kind")]' <<<"$MODELS_JSON" >&2
+    echo "       Set LLMS_SERVER_MODEL to one of them and re-run." >&2
+    exit 1
+  fi
 fi
 
 CMD="$DOCKER_COMPOSE_CMD -f $COMPOSE_FILE"
@@ -198,6 +242,25 @@ if command -v curl >/dev/null 2>&1; then
   fi
 fi
 
+# llms_server loads models on demand and answers 503 while loading; load the
+# model now so the first document does not wait for it.
+if [ "$USE_LLMS_SERVER" = true ]; then
+  echo "Loading $LLMS_SERVER_MODEL in llms_server (first load can take a few minutes)..."
+  WARM_BODY=$(printf '{"model":"%s","messages":[{"role":"user","content":"ping"}],"max_tokens":1,"chat_template_kwargs":{"enable_thinking":false}}' "$LLMS_SERVER_MODEL")
+  WARM_CODE=000
+  for _ in $(seq 1 60); do
+    WARM_CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 120 "$LLMS_SERVER_URL/chat/completions" \
+      -H 'Content-Type: application/json' -d "$WARM_BODY")
+    [ "$WARM_CODE" != 503 ] && break
+    sleep 10
+  done
+  if [ "$WARM_CODE" = 200 ]; then
+    echo "✓ Model loaded"
+  else
+    echo "⚠ llms_server returned HTTP $WARM_CODE while loading the model; txt2kg will retry when you use it." >&2
+  fi
+fi
+
 echo ""
 echo "=========================================="
 echo "txt2kg is now running!"
@@ -211,9 +274,12 @@ if [ "$USE_VLLM" = true ]; then
 elif [ "$USE_NEO4J" = true ]; then
   echo "  • Neo4j Browser: http://localhost:7474"
   echo "  • Ollama API: http://localhost:11434"
-else
+elif [ "$USE_OLLAMA" = true ]; then
   echo "  • ArangoDB: http://localhost:8529"
   echo "  • Ollama API: http://localhost:11434"
+else
+  echo "  • ArangoDB: http://localhost:8529"
+  echo "  • llms_server: $LLMS_SERVER_URL ($LLMS_SERVER_MODEL)"
 fi
 echo ""
 
@@ -234,6 +300,11 @@ if [ "$USE_VLLM" = true ]; then
   echo "     Note: First startup may take several minutes to download the model"
   echo ""
   echo "  2. Open http://localhost:3001 in your browser"
+elif [ "$USE_LLMS_SERVER" = true ]; then
+  echo "  1. Open http://localhost:3001 in your browser"
+  echo "     (pick a different model in the UI, or set LLMS_SERVER_MODEL)"
+  echo ""
+  echo "  2. Nothing else to install: llms_server serves the model"
 else
   echo "  1. Pull an Ollama model (if not already done):"
   echo "     docker exec ollama-compose ollama pull llama3.1:8b"
@@ -253,6 +324,11 @@ elif [ "$USE_NEO4J" = true ]; then
 else
   echo "  • Use vLLM (GPU): ./start.sh --vllm"
   echo "  • Use Neo4j + Ollama: ./start.sh --neo4j"
+  if [ "$USE_LLMS_SERVER" = true ]; then
+    echo "  • Use an Ollama container instead: ./start.sh --ollama"
+  else
+    echo "  • Use llms_server: ./start.sh"
+  fi
 fi
 echo "  • Add vector search: ./start.sh --vector-search"
 echo "  • View logs: docker compose logs -f"

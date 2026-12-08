@@ -590,7 +590,9 @@ ${formatInstructions}`;
       console.log(`🖥️ TextProcessor: NVIDIA model set to: ${this.nvidiaModel}`);
     } else if (provider === 'vllm') {
       this.vllmModel = options?.vllmModel || this.vllmModel;
-      this.vllmBaseUrl = options?.vllmBaseUrl || this.vllmBaseUrl;
+      // Prefer the server's VLLM_BASE_URL: the URL the browser sends is relative
+      // to the browser, not to this container.
+      this.vllmBaseUrl = process.env.VLLM_BASE_URL || options?.vllmBaseUrl || this.vllmBaseUrl;
     }
     // Reset the LLM so it gets re-initialized with the new provider
     this.llm = null;

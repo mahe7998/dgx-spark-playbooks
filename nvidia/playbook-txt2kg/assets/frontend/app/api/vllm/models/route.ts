@@ -24,7 +24,10 @@ export async function GET() {
     
     // vLLM returns OpenAI-compatible format: { data: [{ id: "model-name", ... }] }
     if (data.data && Array.isArray(data.data)) {
-      const models = data.data.map((model: any) => ({
+      // llms_server also lists embedding, image and audio models; keep chat ones.
+      const models = data.data
+        .filter((model: any) => !model.embedding && !model.comfy_kind)
+        .map((model: any) => ({
         id: model.id,
         name: model.id,
       }));
