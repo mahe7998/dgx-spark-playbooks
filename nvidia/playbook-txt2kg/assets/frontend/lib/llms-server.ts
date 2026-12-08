@@ -27,6 +27,7 @@ export interface LlmsServerMachine {
 const CACHE_MS = 30_000;
 let cache: { at: number; machines: LlmsServerMachine[] } | null = null;
 let inflight: Promise<LlmsServerMachine[]> | null = null;
+let localNameCache: string | null = null;
 
 /** The configured local llms_server, or null when the stack does not use one. */
 export function localBaseUrl(): string | null {
@@ -78,16 +79,20 @@ async function discover(): Promise<LlmsServerMachine[]> {
   if (!local) return [];
   const root = rootOf(local);
 
-  let localName = 'this machine';
-  try {
-    const state = await getJson(`${root}/admin/state`, 5000);
-    localName = state?.node?.tailscale_name || localName;
-  } catch {
-    // Name is cosmetic
-  }
+  // /admin/state takes ~5 s (it gathers telemetry), so ask for the name in
+  // parallel with the peers, allow it longer, and remember it once known.
+  const namePromise: Promise<string> = localNameCache
+    ? Promise.resolve(localNameCache)
+    : getJson(`${root}/admin/state`, 15000)
+        .then((state) => {
+          const name = state?.node?.tailscale_name;
+          if (name) localNameCache = name;
+          return name || 'this machine';
+        })
+        .catch(() => 'this machine'); // Name is cosmetic
 
   const candidates: Array<Omit<LlmsServerMachine, 'reachable' | 'models'>> = [
-    { name: localName, baseUrl: local, isLocal: true },
+    { name: 'this machine', baseUrl: local, isLocal: true },
   ];
   try {
     const data = await getJson(`${root}/admin/peers`, 8000);
@@ -100,7 +105,9 @@ async function discover(): Promise<LlmsServerMachine[]> {
     console.warn('llms_server: could not list peers:', error instanceof Error ? error.message : error);
   }
 
-  return Promise.all(candidates.map(probe));
+  const [machines, localName] = await Promise.all([Promise.all(candidates.map(probe)), namePromise]);
+  machines[0].name = localName;
+  return machines;
 }
 
 /** Every llms_server machine with its chat models, local machine first. Cached for 30s. */

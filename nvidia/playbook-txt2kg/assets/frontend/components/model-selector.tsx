@@ -137,7 +137,7 @@ export function ModelSelector() {
           const savedModel = JSON.parse(saved)
           const found = availableModels.find(m => m.id === savedModel.id)
           if (found) {
-            setSelectedModel(found)
+            updateSelectedModel(found) // tells the Current Configuration card too
             setIsLoading(false)
             return
           }
@@ -150,8 +150,7 @@ export function ModelSelector() {
       const localModel = availableModels.find(m => m.provider === "vllm" && m.model === defaultVllmModel)
         || availableModels.find(m => m.provider === "vllm" || m.provider === "ollama")
       const defaultModel = localModel || availableModels[0]
-      setSelectedModel(defaultModel)
-      localStorage.setItem("selectedModel", JSON.stringify(defaultModel))
+      updateSelectedModel(defaultModel)
     }
     
     setIsLoading(false)

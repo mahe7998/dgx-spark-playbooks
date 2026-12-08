@@ -25,7 +25,7 @@ import { OllamaIcon } from "@/components/ui/ollama-icon"
 export function ConfigureTab() {
   // Use state from the parent component
   const [selectedModelInfo, setSelectedModelInfo] = useState({ 
-    name: "Ollama Qwen3 1.7B", 
+    name: "Loading...",
     icon: <OllamaIcon className="h-4 w-4 text-orange-500" />
   })
   const [embeddingModelInfo, setEmbeddingModelInfo] = useState("all-MiniLM-L6-v2")
@@ -41,7 +41,7 @@ export function ConfigureTab() {
         if (savedModel) {
           const model = JSON.parse(savedModel)
           setSelectedModelInfo({
-            name: model.name,
+            name: model.machine ? `${model.name} on ${model.machine}` : model.name,
             icon: getModelIcon(model.id)
           })
         }
@@ -70,7 +70,7 @@ export function ConfigureTab() {
     const handleModelChange = (e: CustomEvent) => {
       if (e.detail?.model) {
         setSelectedModelInfo({
-          name: e.detail.model.name,
+          name: e.detail.model.machine ? `${e.detail.model.name} on ${e.detail.model.machine}` : e.detail.model.name,
           icon: getModelIcon(e.detail.model.id)
         })
       }
