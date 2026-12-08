@@ -14,6 +14,8 @@
 
 services:
   app:
+    # Always on: comes back after a reboot (docker is enabled at boot).
+    restart: unless-stopped
     build:
       context: ../..
       dockerfile: deploy/app/Dockerfile
