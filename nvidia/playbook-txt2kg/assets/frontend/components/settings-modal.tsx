@@ -97,7 +97,8 @@ export function SettingsModal() {
   const [availableOllamaModels, setAvailableOllamaModels] = useState<string[]>([])
   const [selectedOllamaModels, setSelectedOllamaModels] = useState<string[]>([])
   const [isLoadingOllamaModels, setIsLoadingOllamaModels] = useState(false)
-  const [ollamaConnectionStatus, setOllamaConnectionStatus] = useState<'idle' | 'connected' | 'error'>('idle')
+  const [ollamaConnectionStatus, setOllamaConnectionStatus] = useState<'idle' | 'connected' | 'error' | 'disabled'>('idle')
+  const [activeLlmModel, setActiveLlmModel] = useState<string | null>(null)
   const [ollamaError, setOllamaError] = useState<string | null>(null)
   
   // Listen for open-settings event
@@ -354,6 +355,24 @@ export function SettingsModal() {
     setOllamaError(null)
     
     try {
+      // When the stack runs without Ollama (e.g. the llms_server stack sets
+      // OLLAMA_MODEL=disabled), there is nothing to connect to: say so instead
+      // of reporting a connection error.
+      try {
+        const configResponse = await fetch('/api/config')
+        if (configResponse.ok) {
+          const config = await configResponse.json()
+          if (config.ollamaModel === 'disabled') {
+            setOllamaConnectionStatus('disabled')
+            setActiveLlmModel(config.vllmModel && config.vllmModel !== 'disabled' ? config.vllmModel : null)
+            setAvailableOllamaModels([])
+            return
+          }
+        }
+      } catch {
+        // Fall through to the Ollama connection test
+      }
+
       const response = await fetch('/api/ollama?action=test-connection')
       const data = await response.json()
       
@@ -905,6 +924,19 @@ export function SettingsModal() {
                       <span className="font-medium">Connection Error</span>
                     </div>
                     <p className="text-xs text-destructive/90 mt-1">{ollamaError}</p>
+                  </div>
+                )}
+
+                {ollamaConnectionStatus === 'disabled' && (
+                  <div className="bg-muted/40 border border-border/40 rounded-lg p-3">
+                    <div className="flex items-center gap-2 text-foreground text-xs">
+                      <Server className="h-3 w-3 shrink-0" />
+                      <span className="font-medium">Ollama is not used in this setup</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Models are served by llms_server{activeLlmModel ? ` (default: ${activeLlmModel})` : ''}.
+                      Choose one from the model selector instead.
+                    </p>
                   </div>
                 )}
 
