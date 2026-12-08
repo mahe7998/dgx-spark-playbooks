@@ -31,6 +31,7 @@ interface Model {
   provider: string
   apiKeyName?: string
   group?: string
+  machine?: string // llms_server machine the model runs on
 }
 
 // NVIDIA API models (always available)
@@ -77,6 +78,7 @@ const createVllmModel = (m: FleetModel): Model => ({
   baseURL: m.baseUrl,
   provider: "vllm",
   group: `llms_server · ${m.machine}${m.isLocal ? " (this machine)" : ""}`,
+  machine: m.machine,
 })
 
 export function ModelSelector() {
@@ -257,16 +259,19 @@ export function ModelSelector() {
         <div className="flex items-center gap-2">
           {selectedModel.icon}
           <span className="font-medium">{selectedModel.name}</span>
+          {selectedModel.machine && (
+            <span className="text-xs text-muted-foreground">on {selectedModel.machine}</span>
+          )}
         </div>
         <ChevronDown className="h-4 w-4 text-muted-foreground ml-2" />
       </button>
 
       {isOpen && mounted && (
         <div 
-          className="absolute bg-card border border-border rounded-md shadow-md overflow-hidden max-h-96 overflow-y-auto z-50"
+          className="absolute bg-card border border-border rounded-md shadow-md overflow-hidden max-h-96 overflow-y-auto z-[60]"
           style={{
-            width: "320px",
-            bottom: "calc(100% + 4px)",
+            width: "380px",
+            top: "calc(100% + 4px)",
             left: 0,
           }}
         >

@@ -29,6 +29,7 @@ interface LLMModel {
   description?: string
   baseURL?: string
   group?: string
+  machine?: string // llms_server machine the model runs on
 }
 
 // NVIDIA API models (always available if API key is set)
@@ -73,7 +74,8 @@ export function LLMSelectorCompact() {
           provider: "vllm",
           description: `${m.id}${m.loaded ? " · loaded" : ""}`,
           baseURL: m.baseUrl,
-          group: `llms_server · ${m.machine}${m.isLocal ? " (this machine)" : ""}`
+          group: `llms_server · ${m.machine}${m.isLocal ? " (this machine)" : ""}`,
+          machine: m.machine
         })
       })
     } catch (e) {
@@ -216,6 +218,9 @@ export function LLMSelectorCompact() {
       >
         {getModelIcon(selectedModel.provider)}
         <span className="font-medium">{selectedModel.name}</span>
+        {selectedModel.machine && (
+          <span className="text-xs text-muted-foreground">on {selectedModel.machine}</span>
+        )}
         <ChevronDown className={`h-3 w-3 text-muted-foreground transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
 

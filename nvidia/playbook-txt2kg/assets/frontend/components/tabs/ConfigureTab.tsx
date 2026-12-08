@@ -179,6 +179,9 @@ export function ConfigureTab() {
           
           <div className="space-y-4">
             <ModelSelector />
+            <p className="text-xs text-muted-foreground">
+              Click to choose the model extraction runs on. Settings → Models decides which machines&apos; models are listed.
+            </p>
           </div>
         </div>
       </div>
