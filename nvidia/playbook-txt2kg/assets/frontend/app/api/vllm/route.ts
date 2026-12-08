@@ -16,6 +16,7 @@
 //
 import { NextRequest, NextResponse } from 'next/server';
 import { LLMService } from '@/lib/llm-service';
+import { resolveVllmBaseUrl } from '@/lib/llms-server';
 
 const llmService = LLMService.getInstance();
 
@@ -120,7 +121,8 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
-    const { text, model = process.env.VLLM_MODEL || 'nvidia/Llama-3_3-Nemotron-Super-49B-v1_5-FP8', temperature = 0, maxTokens = 4096 } = await req.json();
+    const { text, model = process.env.VLLM_MODEL || 'nvidia/Llama-3_3-Nemotron-Super-49B-v1_5-FP8', temperature = 0, maxTokens = 4096, baseUrl } = await req.json();
+    const resolvedBaseUrl = await resolveVllmBaseUrl(baseUrl);
 
     if (!text || typeof text !== 'string') {
       return NextResponse.json({ error: 'Text is required' }, { status: 400 });
@@ -161,7 +163,8 @@ ${text}`
         temperature,
         maxTokens,
         topP: 1,
-        responseFormat: triplesResponseFormat
+        responseFormat: triplesResponseFormat,
+        baseURL: resolvedBaseUrl
       }
     );
 

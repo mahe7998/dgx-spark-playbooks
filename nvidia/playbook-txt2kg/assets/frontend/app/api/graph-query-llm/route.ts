@@ -26,7 +26,7 @@ import { getGraphDbType } from '../settings/route';
  */
 export async function POST(request: NextRequest) {
   try {
-    const { query, topK = 5, useTraditional = true, llmModel, llmProvider } = await request.json();
+    const { query, topK = 5, useTraditional = true, llmModel, llmProvider, llmBaseUrl } = await request.json();
     
     if (!query) {
       return NextResponse.json({ error: 'Query is required' }, { status: 400 });
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
     console.log(`Graph query with LLM: "${query}", topK=${topK}, traditional=${useTraditional}, model=${llmModel || 'default'}, provider=${llmProvider || 'default'}`);
     
     // Query the backend with LLM enhancement
-    const result = await backendService.queryWithLLM(query, topK, useTraditional, llmModel, llmProvider);
+    const result = await backendService.queryWithLLM(query, topK, useTraditional, llmModel, llmProvider, llmBaseUrl);
 
     // DEBUG: Log first triple in API route to verify depth/pathLength
     if (result.triples && result.triples.length > 0) {

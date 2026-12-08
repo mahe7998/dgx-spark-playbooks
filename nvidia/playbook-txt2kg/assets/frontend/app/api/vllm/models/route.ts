@@ -3,41 +3,33 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 import { NextResponse } from 'next/server';
+import { getLlmsServerMachines } from '@/lib/llms-server';
+
+export const dynamic = 'force-dynamic';
 
 /**
- * Fetch available models from vLLM
+ * Fetch available models from vLLM / llms_server
  * GET /api/vllm/models
+ *
+ * Each model carries the machine that serves it and that machine's base URL,
+ * so the UI can send requests to models on other llms_server machines.
  */
 export async function GET() {
-  const vllmUrl = process.env.VLLM_BASE_URL || 'http://vllm:8001/v1';
-  
   try {
-    const response = await fetch(`${vllmUrl}/models`, {
-      signal: AbortSignal.timeout(5000),
-    });
-    
-    if (!response.ok) {
-      return NextResponse.json({ models: [] }, { status: 200 });
-    }
-    
-    const data = await response.json();
-    
-    // vLLM returns OpenAI-compatible format: { data: [{ id: "model-name", ... }] }
-    if (data.data && Array.isArray(data.data)) {
-      // llms_server also lists embedding, image and audio models; keep chat ones.
-      const models = data.data
-        .filter((model: any) => !model.embedding && !model.comfy_kind)
-        .map((model: any) => ({
+    const machines = await getLlmsServerMachines();
+    const models = machines.flatMap((machine) =>
+      machine.models.map((model) => ({
         id: model.id,
         name: model.id,
-      }));
-      return NextResponse.json({ models });
-    }
-    
-    return NextResponse.json({ models: [] });
+        machine: machine.name,
+        isLocal: machine.isLocal,
+        baseUrl: machine.baseUrl,
+        loaded: model.loaded,
+      }))
+    );
+    return NextResponse.json({ models, defaultModel: process.env.VLLM_MODEL });
   } catch (error) {
     // Return empty models array if vLLM is not available
     return NextResponse.json({ models: [] }, { status: 200 });
   }
 }
-

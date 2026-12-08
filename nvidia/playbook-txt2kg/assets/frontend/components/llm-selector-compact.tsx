@@ -19,6 +19,7 @@
 import { useState, useEffect } from "react"
 import { ChevronDown, Cpu, Server, RefreshCw } from "lucide-react"
 import { OllamaIcon } from "@/components/ui/ollama-icon"
+import { fetchSelectedFleetModels, shortModelName, LLMS_SERVER_SELECTION_EVENT } from "@/lib/llms-server-selection"
 
 interface LLMModel {
   id: string
@@ -26,6 +27,8 @@ interface LLMModel {
   model: string
   provider: string
   description?: string
+  baseURL?: string
+  group?: string
 }
 
 // NVIDIA API models (always available if API key is set)
@@ -57,26 +60,22 @@ export function LLMSelectorCompact() {
     setIsLoading(true)
     const availableModels: LLMModel[] = []
 
-    // Check vLLM first (port 8001)
+    // vLLM / llms_server models picked in Settings → Models
+    let defaultVllmModel: string | undefined
     try {
-      const vllmResponse = await fetch('/api/vllm/models', { 
-        signal: AbortSignal.timeout(3000) 
+      const { models: fleetModels, defaultModel } = await fetchSelectedFleetModels()
+      defaultVllmModel = defaultModel
+      fleetModels.forEach((m) => {
+        availableModels.push({
+          id: `vllm-${m.baseUrl}-${m.id}`,
+          name: shortModelName(m.id),
+          model: m.id,
+          provider: "vllm",
+          description: `${m.id}${m.loaded ? " · loaded" : ""}`,
+          baseURL: m.baseUrl,
+          group: `llms_server · ${m.machine}${m.isLocal ? " (this machine)" : ""}`
+        })
       })
-      if (vllmResponse.ok) {
-        const data = await vllmResponse.json()
-        if (data.models && Array.isArray(data.models)) {
-          data.models.forEach((model: any) => {
-            const modelId = model.id || model.name || model
-            availableModels.push({
-              id: `vllm-${modelId}`,
-              name: modelId.split('/').pop() || modelId,
-              model: modelId,
-              provider: "vllm",
-              description: "vLLM (GPU-accelerated)"
-            })
-          })
-        }
-      }
     } catch (e) {
       // vLLM not available
       console.log("vLLM not available")
@@ -130,17 +129,21 @@ export function LLMSelectorCompact() {
         // Ignore
       }
       
-      // Default to first available local model (vLLM or Ollama), not NVIDIA API
-      const localModel = availableModels.find(m => m.provider === "vllm" || m.provider === "ollama")
+      // Default to the configured model, then the first local model (vLLM or Ollama), not NVIDIA API
+      const localModel = availableModels.find(m => m.provider === "vllm" && m.model === defaultVllmModel)
+        || availableModels.find(m => m.provider === "vllm" || m.provider === "ollama")
       setSelectedModel(localModel || availableModels[0])
     }
     
     setIsLoading(false)
   }
 
-  // Fetch models on mount
+  // Fetch models on mount, and again when Settings changes the llms_server selection
   useEffect(() => {
     fetchAvailableModels()
+    const refresh = () => fetchAvailableModels()
+    window.addEventListener(LLMS_SERVER_SELECTION_EVENT, refresh)
+    return () => window.removeEventListener(LLMS_SERVER_SELECTION_EVENT, refresh)
   }, [])
 
   // Save selected model to localStorage and dispatch event
@@ -193,10 +196,11 @@ export function LLMSelectorCompact() {
 
   // Group models by provider
   const groupedModels = models.reduce((acc, model) => {
-    if (!acc[model.provider]) {
-      acc[model.provider] = []
+    const key = model.group || model.provider
+    if (!acc[key]) {
+      acc[key] = []
     }
-    acc[model.provider].push(model)
+    acc[key].push(model)
     return acc
   }, {} as Record<string, LLMModel[]>)
 

@@ -272,7 +272,7 @@ export class LangChainService {
       baseURL?: string;
     }
   ): Promise<ChatOpenAI> {
-    const baseURL = process.env.VLLM_BASE_URL || options?.baseURL || 'http://localhost:8001/v1';
+    const baseURL = options?.baseURL || process.env.VLLM_BASE_URL || 'http://localhost:8001/v1';
     const cacheKey = `vllm-${modelId}-${options?.temperature || 0.7}-${options?.maxTokens || 8192}-${baseURL}`;
     
     if (this.modelCache[cacheKey]) {

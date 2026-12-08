@@ -54,6 +54,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { LlmsServerFleetPanel } from "@/components/llms-server-fleet-panel"
 
 export function SettingsModal() {
   const { toast } = useToast()
@@ -98,7 +99,6 @@ export function SettingsModal() {
   const [selectedOllamaModels, setSelectedOllamaModels] = useState<string[]>([])
   const [isLoadingOllamaModels, setIsLoadingOllamaModels] = useState(false)
   const [ollamaConnectionStatus, setOllamaConnectionStatus] = useState<'idle' | 'connected' | 'error' | 'disabled'>('idle')
-  const [activeLlmModel, setActiveLlmModel] = useState<string | null>(null)
   const [ollamaError, setOllamaError] = useState<string | null>(null)
   
   // Listen for open-settings event
@@ -364,7 +364,6 @@ export function SettingsModal() {
           const config = await configResponse.json()
           if (config.ollamaModel === 'disabled') {
             setOllamaConnectionStatus('disabled')
-            setActiveLlmModel(config.vllmModel && config.vllmModel !== 'disabled' ? config.vllmModel : null)
             setAvailableOllamaModels([])
             return
           }
@@ -893,7 +892,13 @@ export function SettingsModal() {
             </div>
           )}
           
-          {activeTab === "models" && (
+          {activeTab === "models" && ollamaConnectionStatus === 'disabled' && (
+            <div className="bg-muted/30 border border-border/40 rounded-xl p-4">
+              <LlmsServerFleetPanel />
+            </div>
+          )}
+
+          {activeTab === "models" && ollamaConnectionStatus !== 'disabled' && (
             <div className="bg-muted/30 border border-border/40 rounded-xl p-4">
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
@@ -924,19 +929,6 @@ export function SettingsModal() {
                       <span className="font-medium">Connection Error</span>
                     </div>
                     <p className="text-xs text-destructive/90 mt-1">{ollamaError}</p>
-                  </div>
-                )}
-
-                {ollamaConnectionStatus === 'disabled' && (
-                  <div className="bg-muted/40 border border-border/40 rounded-lg p-3">
-                    <div className="flex items-center gap-2 text-foreground text-xs">
-                      <Server className="h-3 w-3 shrink-0" />
-                      <span className="font-medium">Ollama is not used in this setup</span>
-                    </div>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Models are served by llms_server{activeLlmModel ? ` (default: ${activeLlmModel})` : ''}.
-                      Choose one from the model selector instead.
-                    </p>
                   </div>
                 )}
 

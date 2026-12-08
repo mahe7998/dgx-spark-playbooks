@@ -25,6 +25,8 @@ export interface LLMOptions {
   stream?: boolean;
   responseFormat?: Record<string, unknown>;
   extraBody?: Record<string, unknown>;
+  /** vLLM provider only: send to this OpenAI-compatible base URL (another llms_server machine). */
+  baseURL?: string;
 }
 
 /**
@@ -89,6 +91,7 @@ export class LLMService {
   
   // vLLM client for local models with advanced features
   private vllmClient: OpenAI | null = null;
+  private vllmClients = new Map<string, OpenAI>();
   private vllmBaseUrl: string = 'http://localhost:8001/v1';
   
   // xAI client would go here
@@ -157,6 +160,25 @@ export class LLMService {
     this.vllmBaseUrl = vllmUrl;
   }
   
+  /**
+   * The vLLM-provider client for a base URL; the configured one when none is given.
+   */
+  private getVllmClient(baseURL?: string): OpenAI | null {
+    if (!baseURL || baseURL === this.vllmBaseUrl) return this.vllmClient;
+    let client = this.vllmClients.get(baseURL);
+    if (!client) {
+      client = new OpenAI({
+        apiKey: 'vllm',
+        baseURL,
+        httpAgent: new Agent({ keepAlive: true, maxSockets: 15, maxFreeSockets: 8, keepAliveMsecs: 30000 }),
+        timeout: 1800000,
+        maxRetries: 30
+      });
+      this.vllmClients.set(baseURL, client);
+    }
+    return client;
+  }
+
   /**
    * Get the singleton instance of LLMService
    */
@@ -358,7 +380,8 @@ export class LLMService {
     messages: LLMMessage[],
     options: LLMOptions & { maxRetries?: number } = {}
   ): Promise<string> {
-    if (!this.vllmClient) {
+    const client = this.getVllmClient(options.baseURL);
+    if (!client) {
       throw new Error('vLLM client not configured.');
     }
     
@@ -393,7 +416,7 @@ export class LLMService {
 
         Object.assign(completionRequest, getVllmExtraBody());
 
-        const completion = await this.vllmClient!.chat.completions.create(completionRequest as any);
+        const completion = await client.chat.completions.create(completionRequest as any);
         
         if (completion && completion.choices && completion.choices.length > 0) {
           return completion.choices[0]?.message?.content || '';
@@ -415,14 +438,15 @@ export class LLMService {
     callbacks: StreamCallbacks,
     options: LLMOptions = {}
   ): Promise<void> {
-    if (!this.vllmClient) {
+    const client = this.getVllmClient(options.baseURL);
+    if (!client) {
       throw new Error('vLLM client not configured.');
     }
     
     const { temperature = 0.7, maxTokens = 1024, topP = 0.9 } = options;
     
     try {
-      const stream = await this.vllmClient.chat.completions.create({
+      const stream = await client.chat.completions.create({
         model,
         messages,
         temperature,

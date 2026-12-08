@@ -16,6 +16,7 @@
 //
 import axios from 'axios';
 import { getVllmExtraBody } from './llm-service';
+import { resolveVllmBaseUrl } from './llms-server';
 import { GraphDBService, GraphDBType } from './graph-db-service';
 import { QdrantService } from './qdrant';
 import { getGraphDbService } from './graph-db-util';
@@ -518,7 +519,8 @@ export class BackendService {
     topK: number = 5,
     useTraditional: boolean = true,
     llmModel?: string,
-    llmProvider?: string
+    llmProvider?: string,
+    llmBaseUrl?: string
   ): Promise<{ answer: string; triples: Triple[]; count: number }> {
     console.log(`Querying with LLM enhancement: "${queryText}", topK=${topK}, traditional=${useTraditional}`);
     
@@ -624,7 +626,7 @@ Answer:`;
         });
       } else if (finalProvider === 'vllm') {
         // Use vLLM's OpenAI-compatible API
-        const vllmUrl = process.env.VLLM_BASE_URL || 'http://vllm:8001/v1';
+        const vllmUrl = (await resolveVllmBaseUrl(llmBaseUrl)) || 'http://vllm:8001/v1';
 
         response = await axios.post(`${vllmUrl}/chat/completions`, {
           model: finalModel,

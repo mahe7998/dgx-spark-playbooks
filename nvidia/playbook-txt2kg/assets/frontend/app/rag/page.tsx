@@ -223,12 +223,14 @@ export default function RagPage() {
       // Get selected LLM model from localStorage
       let llmModel = undefined;
       let llmProvider = undefined;
+      let llmBaseUrl = undefined;
       try {
         const savedModel = localStorage.getItem("selectedModelForRAG");
         if (savedModel) {
           const modelData = JSON.parse(savedModel);
           llmModel = modelData.model;
           llmProvider = modelData.provider;
+          llmBaseUrl = modelData.baseURL;
           console.log(`Using LLM: ${llmModel} (${llmProvider})`);
         }
       } catch (e) {
@@ -245,7 +247,8 @@ export default function RagPage() {
           topK: params.topK || 5,
           useTraditional: true,
           llmModel,
-          llmProvider
+          llmProvider,
+          llmBaseUrl
         }),
       });
       

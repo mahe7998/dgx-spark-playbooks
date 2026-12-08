@@ -19,6 +19,7 @@
 import { useState, useEffect, useRef } from "react"
 import { ChevronDown, Cpu, Server, RefreshCw } from "lucide-react"
 import { OllamaIcon } from "@/components/ui/ollama-icon"
+import { fetchSelectedFleetModels, shortModelName, LLMS_SERVER_SELECTION_EVENT, type FleetModel } from "@/lib/llms-server-selection"
 
 interface Model {
   id: string
@@ -29,6 +30,7 @@ interface Model {
   baseURL: string
   provider: string
   apiKeyName?: string
+  group?: string
 }
 
 // NVIDIA API models (always available)
@@ -66,14 +68,15 @@ const createOllamaModel = (modelName: string): Model => ({
   provider: "ollama",
 })
 
-const createVllmModel = (modelName: string): Model => ({
-  id: `vllm-${modelName}`,
-  name: modelName.split('/').pop() || modelName,
+const createVllmModel = (m: FleetModel): Model => ({
+  id: `vllm-${m.baseUrl}-${m.id}`,
+  name: shortModelName(m.id),
   icon: <Server className="h-4 w-4 text-purple-500" />,
-  description: "vLLM (GPU-accelerated)",
-  model: modelName,
-  baseURL: "http://localhost:8001/v1",
+  description: `${m.id}${m.loaded ? " · loaded" : ""}`,
+  model: m.id,
+  baseURL: m.baseUrl,
   provider: "vllm",
+  group: `llms_server · ${m.machine}${m.isLocal ? " (this machine)" : ""}`,
 })
 
 export function ModelSelector() {
@@ -90,20 +93,12 @@ export function ModelSelector() {
     setIsLoading(true)
     const availableModels: Model[] = []
 
-    // Check vLLM first (port 8001)
+    // vLLM / llms_server models picked in Settings → Models
+    let defaultVllmModel: string | undefined
     try {
-      const vllmResponse = await fetch('/api/vllm/models', { 
-        signal: AbortSignal.timeout(3000) 
-      })
-      if (vllmResponse.ok) {
-        const data = await vllmResponse.json()
-        if (data.models && Array.isArray(data.models)) {
-          data.models.forEach((model: any) => {
-            const modelId = model.id || model.name || model
-            availableModels.push(createVllmModel(modelId))
-          })
-        }
-      }
+      const { models: fleetModels, defaultModel } = await fetchSelectedFleetModels()
+      defaultVllmModel = defaultModel
+      fleetModels.forEach((m) => availableModels.push(createVllmModel(m)))
     } catch (e) {
       console.log("vLLM not available")
     }
@@ -149,8 +144,9 @@ export function ModelSelector() {
         // Ignore
       }
       
-      // Default to first available local model (vLLM or Ollama)
-      const localModel = availableModels.find(m => m.provider === "vllm" || m.provider === "ollama")
+      // Default to the configured model, then the first local model (vLLM or Ollama)
+      const localModel = availableModels.find(m => m.provider === "vllm" && m.model === defaultVllmModel)
+        || availableModels.find(m => m.provider === "vllm" || m.provider === "ollama")
       const defaultModel = localModel || availableModels[0]
       setSelectedModel(defaultModel)
       localStorage.setItem("selectedModel", JSON.stringify(defaultModel))
@@ -207,9 +203,11 @@ export function ModelSelector() {
     }
 
     window.addEventListener('ollama-models-updated', handleOllamaUpdate)
+    window.addEventListener(LLMS_SERVER_SELECTION_EVENT, handleOllamaUpdate)
     
     return () => {
       window.removeEventListener('ollama-models-updated', handleOllamaUpdate)
+      window.removeEventListener(LLMS_SERVER_SELECTION_EVENT, handleOllamaUpdate)
     }
   }, [])
 
@@ -232,10 +230,11 @@ export function ModelSelector() {
 
   // Group models by provider
   const groupedModels = models.reduce((acc, model) => {
-    if (!acc[model.provider]) {
-      acc[model.provider] = []
+    const key = model.group || model.provider
+    if (!acc[key]) {
+      acc[key] = []
     }
-    acc[model.provider].push(model)
+    acc[key].push(model)
     return acc
   }, {} as Record<string, Model[]>)
 

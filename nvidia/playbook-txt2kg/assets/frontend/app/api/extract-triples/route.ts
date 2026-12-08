@@ -17,6 +17,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { processDocument, TextProcessor } from '@/lib/text-processor';
 import { llmService } from '@/lib/llm-service';
+import { resolveVllmBaseUrl } from '@/lib/llms-server';
 
 // Configure route for dynamic operations and long-running requests
 export const dynamic = 'force-dynamic';
@@ -45,9 +46,15 @@ export async function POST(req: NextRequest) {
       ollamaModel,
       ollamaBaseUrl,
       vllmModel,
-      vllmBaseUrl,
+      vllmBaseUrl: requestedVllmBaseUrl,
       nvidiaModel
     } = body;
+
+    // Only an llms_server machine llms_server itself reported is honoured;
+    // anything else (e.g. the browser's localhost:8001) uses VLLM_BASE_URL.
+    const vllmBaseUrl = llmProvider === 'vllm'
+      ? await resolveVllmBaseUrl(requestedVllmBaseUrl)
+      : requestedVllmBaseUrl;
 
     if (!text || typeof text !== 'string') {
       return NextResponse.json({ error: 'Text is required' }, { status: 400 });
@@ -133,6 +140,7 @@ export async function POST(req: NextRequest) {
         body: JSON.stringify({
           text,
           model: vllmModel || process.env.VLLM_MODEL || 'nvidia/Llama-3_3-Nemotron-Super-49B-v1_5-FP8',
+          baseUrl: vllmBaseUrl,
           temperature: 0.1,
           maxTokens: 4096  // Reduced to leave room for input tokens in context
         })
